@@ -1,0 +1,25 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kenangin-app-pdb
+  namespace: kenangin
+  labels:
+    app.kubernetes.io/part-of: kenangin
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: kenangin-app
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kenangin-proxy-pdb
+  namespace: kenangin
+  labels:
+    app.kubernetes.io/part-of: kenangin
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: kenangin-proxy

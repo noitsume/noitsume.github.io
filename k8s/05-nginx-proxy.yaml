@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kenangin-proxy
+  namespace: kenangin
+  labels:
+    app: kenangin-proxy
+    app.kubernetes.io/part-of: kenangin
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: kenangin-proxy
+  template:
+    metadata:
+      labels:
+        app: kenangin-proxy
+        app.kubernetes.io/part-of: kenangin
+    spec:
+      containers:
+        - name: nginx
+          image: public.ecr.aws/nginx/nginx@sha256:91fc9c3924b93f76adc9cd36a0bb93e53885ff8e97df10233caa45bb432789a5
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /nginx-health
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /nginx-health
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: kenangin-nginx-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kenangin-proxy
+  namespace: kenangin
+  labels:
+    app: kenangin-proxy
+    app.kubernetes.io/part-of: kenangin
+spec:
+  type: LoadBalancer
+  selector:
+    app: kenangin-proxy
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 80
+      protocol: TCP

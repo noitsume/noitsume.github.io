@@ -37,6 +37,7 @@ credentials*.json
 output/
 outputs/
 docs/
+k8s/
 patch_note/
 tmp/
 temp/

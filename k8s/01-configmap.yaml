@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kenangin-config
+  namespace: kenangin
+  labels:
+    app.kubernetes.io/part-of: kenangin
+data:
+  NODE_ENV: "production"
+  HOSTNAME: "0.0.0.0"
+  PORT: "3000"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kenangin-nginx-config
+  namespace: kenangin
+  labels:
+    app.kubernetes.io/part-of: kenangin
+data:
+  default.conf: |
+    map $status $log_level {
+        ~^[23]  "info";
+        ~^4     "warn";
+        default "error";
+    }
+
+    log_format kenangin_json escape=json '{'
+        '"time":"$time_iso8601",'
+        '"level":"$log_level",'
+        '"service":"kenangin-proxy",'
+        '"remote_addr":"$remote_addr",'
+        '"method":"$request_method",'
+        '"uri":"$request_uri",'
+        '"status":$status,'
+        '"bytes":$body_bytes_sent,'
+        '"request_time":$request_time,'
+        '"upstream_addr":"$upstream_addr",'
+        '"upstream_status":"$upstream_status"'
+    '}';
+
+    server {
+        listen 80;
+        server_name _;
+
+        access_log /dev/stdout kenangin_json;
+        error_log /dev/stderr warn;
+
+        location = /nginx-health {
+            access_log off;
+            default_type text/plain;
+            return 200 "ok\n";
+        }
+
+        location / {
+            proxy_pass http://kenangin-app:3000;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            add_header X-K8s-Proxy "kenangin-nginx" always;
+            add_header X-Upstream-Addr $upstream_addr always;
+        }
+    }

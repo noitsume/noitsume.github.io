@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: kenangin-app
+  namespace: kenangin
+  labels:
+    app: kenangin-app
+    app.kubernetes.io/part-of: kenangin
+spec:
+  type: ClusterIP
+  selector:
+    app: kenangin-app
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      protocol: TCP
