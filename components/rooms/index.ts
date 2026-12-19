@@ -6,3 +6,4 @@ export * from "./room-sort-select";
 export * from "./create-room-launcher";
 export * from "./create-room-modal";
 export * from "./room-progress";
+export * from "./room-vault-panel";

@@ -34,6 +34,11 @@ export async function GET() {
     {
       app: "kenangin",
       status: invalidEnvironmentVariables.length === 0 ? "ok" : "configuration-warning",
+      release: {
+        version: "2.0-gift-vault",
+        feature: "gift-vault",
+        podName: process.env.POD_NAME ?? null,
+      },
       services: {
         firebaseClient:
           firebaseClientResult.success &&

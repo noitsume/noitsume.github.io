@@ -1,0 +1,91 @@
+# Template Pod/Deployment Kenangin.id — v2 AFTER (dengan fitur Gift Vault).
+# Default mengarah ke image lokal hasil build (`kenangin:v2-gift-vault`). Setelah push
+# ke GitHub/Docker Hub, kamu bisa pakai `-Image docker.io/hwrdfarr/kenangin:sha-<COMMIT>`
+# atau `docker.io/hwrdfarr/kenangin:latest` lewat `k8s/demo-rollout.ps1`.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kenangin-app
+  namespace: kenangin
+  labels:
+    app: kenangin-app
+    app.kubernetes.io/part-of: kenangin
+  annotations:
+    kubernetes.io/change-cause: "v2-after: rilis fitur Gift Vault (Kapsul Waktu & Kunci Rahasia)"
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: kenangin-app
+  template:
+    metadata:
+      labels:
+        app: kenangin-app
+        app.kubernetes.io/part-of: kenangin
+        release-track: v2-after
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: kenangin
+          image: kenangin:v2-gift-vault
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          envFrom:
+            - configMapRef:
+                name: kenangin-config
+            - secretRef:
+                name: kenangin-secret
+                optional: true
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 5"]
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /login
+              port: 3000
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3

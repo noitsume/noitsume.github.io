@@ -6,6 +6,16 @@ on:
   pull_request:
     branches: [main, development]
   workflow_dispatch:
+    inputs:
+      deploy_mode:
+        description: "Mode eksekusi CI/CD ke Kubernetes (default: build + deploy versi terbaru)"
+        required: true
+        default: "deploy-latest"
+        type: choice
+        options:
+          - deploy-latest
+          - deploy-v1-before
+          - rollback
 
 permissions:
   contents: read
@@ -16,6 +26,7 @@ concurrency:
 
 jobs:
   check-and-build:
+    if: github.event_name != 'workflow_dispatch' || inputs.deploy_mode == 'deploy-latest'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -141,7 +152,7 @@ jobs:
           docker push "$IMAGE_REPOSITORY:sha-$GITHUB_SHA"
           docker push "$IMAGE_REPOSITORY:latest"
           printf 'Published %s:sha-%s and %s:latest.\n' "$IMAGE_REPOSITORY" "$GITHUB_SHA" "$IMAGE_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
-          echo 'This publishes an image; deployment to the application server is a separate step.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Image published; continuing to deploy-k8s job on Windows Self-Hosted Runner.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publication container logs on failure
         if: failure()
@@ -154,3 +165,65 @@ jobs:
       - name: Sign out of Docker Hub
         if: always()
         run: docker logout
+
+  deploy-k8s:
+    needs: [check-and-build, publish-dockerhub]
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      (
+        (github.event_name == 'push' && needs.publish-dockerhub.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && (
+          (inputs.deploy_mode == 'deploy-latest' && needs.publish-dockerhub.result == 'success') ||
+          inputs.deploy_mode == 'deploy-v1-before' ||
+          inputs.deploy_mode == 'rollback'
+        ))
+      )
+    runs-on: [self-hosted, windows]
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Verifikasi koneksi cluster Kubernetes lokal
+        run: |
+          kubectl get nodes
+          kubectl get deployment/kenangin-app -n kenangin -o wide
+
+      - name: Terapkan Rolling Update / Reset / Rollback ke Kubernetes
+        env:
+          DEPLOY_MODE: ${{ inputs.deploy_mode || 'deploy-latest' }}
+          TARGET_IMAGE: docker.io/hwrdfarr/kenangin:sha-${{ github.sha }}
+          BASELINE_IMAGE: docker.io/hwrdfarr/kenangin:sha-13078979d023cfe9d7ed2cd6898519bf29209e68
+        run: |
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          if ($env:DEPLOY_MODE -eq 'rollback') {
+            Write-Host "Menjalankan rollback ke revisi sebelumnya..."
+            kubectl rollout undo deployment/kenangin-app -n kenangin
+          } elseif ($env:DEPLOY_MODE -eq 'deploy-v1-before') {
+            Write-Host "Mengembalikan cluster ke template v1 BEFORE ($($env:BASELINE_IMAGE))..."
+            kubectl set image deployment/kenangin-app kenangin="$($env:BASELINE_IMAGE)" -n kenangin
+            kubectl annotate deployment/kenangin-app "kubernetes.io/change-cause=Reset ke v1 BEFORE (sha-1307897)" --overwrite -n kenangin
+          } else {
+            Write-Host "Menjalankan Rolling Update zero-downtime ke $($env:TARGET_IMAGE)..."
+            kubectl set image deployment/kenangin-app kenangin="$($env:TARGET_IMAGE)" -n kenangin
+            kubectl annotate deployment/kenangin-app "kubernetes.io/change-cause=CI/CD GitHub Actions: rilis Gift Vault (sha-$shortSha)" --overwrite -n kenangin
+          }
+
+          kubectl rollout status deployment/kenangin-app -n kenangin --timeout=180s
+          if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Rollout gagal atau timeout. Melakukan rollback otomatis..."
+            kubectl rollout undo deployment/kenangin-app -n kenangin
+            kubectl rollout status deployment/kenangin-app -n kenangin --timeout=120s
+            exit 1
+          }
+
+      - name: Verifikasi kesehatan Pod & tulis ringkasan CI/CD
+        run: |
+          kubectl get pods -l app=kenangin-app -n kenangin -o wide
+          kubectl rollout history deployment/kenangin-app -n kenangin
+          "### Status Deployment Kubernetes (`kenangin`)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          '```text' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          kubectl get pods -l app=kenangin-app -n kenangin -o wide | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          kubectl rollout history deployment/kenangin-app -n kenangin | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8

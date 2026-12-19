@@ -181,7 +181,33 @@ kubectl delete namespace monitoring
 
 ---
 
-## 8. Membersihkan Deployment
+## 8. Tahap 3: CI/CD Self-Hosted Runner & Template Demo Berulang
+
+Pipeline `.github/workflows/ci.yml` terhubung ke job **`deploy-k8s`** (`runs-on: [self-hosted, windows]`) untuk melakukan `RollingUpdate` zero-downtime ke Kubernetes dan auto-rollback apabila `rollout status` gagal.
+
+- **Panduan setup Self-Hosted Runner:** [`setup-self-hosted-runner.md`](./setup-self-hosted-runner.md)
+- **Template Pod/Deployment yang dapat diulang kapan saja:**
+  - [`templates/03-kenangin-v1-before.yaml`](./templates/03-kenangin-v1-before.yaml) (baseline `v1 BEFORE` sebelum fitur Gift Vault)
+  - [`templates/03-kenangin-v2-after.yaml`](./templates/03-kenangin-v2-after.yaml) (rilis `v2 AFTER` dengan fitur Gift Vault)
+- **Skrip demo & reset satu perintah (`k8s/demo-rollout.ps1`):**
+
+```powershell
+# Cek status image aktif, daftar Pod, rollout history, dan /api/health
+.\demo-rollout.ps1 -Action status
+
+# Kembalikan Pod ke kondisi awal (v1 BEFORE) sebelum mulai demo
+.\demo-rollout.ps1 -Action reset-before
+
+# Jalankan Rolling Update zero-downtime ke template v2 AFTER (Gift Vault)
+.\demo-rollout.ps1 -Action rolling-update
+
+# Rollback instan kembali ke revisi sebelumnya
+.\demo-rollout.ps1 -Action rollback
+```
+
+---
+
+## 9. Membersihkan Deployment
 
 ```powershell
 kubectl delete namespace kenangin

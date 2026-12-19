@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
-import { ReceiverExperience } from "@/components/receiver";
+import { ReceiverExperience, ReceiverVaultGate } from "@/components/receiver";
 import { ApiError } from "@/lib/http";
+import { checkReceiverVaultAccess, vaultCookieName } from "@/lib/vault";
 import { getPublishedReceiver } from "@/lib/receiver";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +23,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 }
 
-async function getReceiverOrNotFound(receiverId: string) {
+async function getReceiverAccessOrNotFound(receiverId: string, unlockToken: string | null) {
   try {
-    return await getPublishedReceiver(receiverId);
+    return await checkReceiverVaultAccess(receiverId, unlockToken);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) notFound();
     throw error;
@@ -32,7 +34,13 @@ async function getReceiverOrNotFound(receiverId: string) {
 
 export default async function ReceiverPage({ params }: PageProps) {
   const { receiverId } = await params;
-  const manifest = await getReceiverOrNotFound(receiverId);
+  const cookieStore = await cookies();
+  const unlockToken = cookieStore.get(vaultCookieName(receiverId))?.value ?? null;
+  const { manifest, gate, serverNowMs } = await getReceiverAccessOrNotFound(receiverId, unlockToken);
+
+  if (gate.locked) {
+    return <ReceiverVaultGate receiverId={receiverId} gate={gate} initialNowMs={serverNowMs} />;
+  }
 
   return <ReceiverExperience manifest={manifest} />;
 }

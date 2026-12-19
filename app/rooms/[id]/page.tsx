@@ -4,7 +4,8 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { RoomWorkspaceLive } from "@/components/collector";
 import { AppShell } from "@/components/shell";
-import { RoomOpenTracker, RoomProgress } from "@/components/rooms";
+import { RoomOpenTracker, RoomProgress, RoomVaultPanel } from "@/components/rooms";
+import { getOwnedRoomVault } from "@/lib/vault";
 import { PageHeading } from "@/components/ui/page-heading";
 import type { Room } from "@/lib/data/contracts";
 import { backendRepositories } from "@/lib/data/providers/backend-repository-provider";
@@ -38,10 +39,11 @@ export default async function RoomOverviewPage({ params }: PageProps) {
     throw error;
   }
 
-  const [user, theme, workspace, requestHeaders] = await Promise.all([
+  const [user, theme, workspace, vault, requestHeaders] = await Promise.all([
     getOwnerShellUser(session),
     backendRepositories.themes.getTheme(room.themeId),
     getOwnedWorkspaceMedia(session.uid, room.id),
+    getOwnedRoomVault(session.uid, room.id),
     headers(),
   ]);
   if (!user) redirect(`/onboarding?next=${encodeURIComponent(`/rooms/${id}`)}`);
@@ -70,6 +72,13 @@ export default async function RoomOverviewPage({ params }: PageProps) {
           collectionDeadline={room.collectionDeadline}
           initialRoomStatus={room.status}
           initialWorkspace={workspace}
+        />
+
+        <RoomVaultPanel
+          roomId={room.id}
+          receiverId={room.receiverId}
+          recipientName={room.recipientName}
+          initialVault={vault}
         />
 
       </div>

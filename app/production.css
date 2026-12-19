@@ -629,3 +629,30 @@ html:has(.receiver-experience:not(.receiver-experience--embedded)) { overflow: h
 .receiver-focus-card { justify-content: flex-start; border-radius: 18px; }
 .receiver-focus-card > * { flex-shrink: 0; }
 .receiver-slide:not(.is-active) .receiver-section-aura { opacity: 0; }
+
+/* Gift Vault (Owner settings + Receiver gate) */
+.vault-panel { margin-top: 24px; display: grid; gap: 18px; }
+.vault-panel__header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.vault-panel__header p:last-child { margin-bottom: 0; max-width: 68ch; color: var(--text-secondary); line-height: 1.65; }
+.vault-panel__badges { display: flex; gap: 8px; flex-wrap: wrap; }
+.vault-panel__form { display: grid; gap: 16px; }
+.vault-panel__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.vault-panel__toggle { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.vault-panel__toggle input { width: 18px; height: 18px; accent-color: var(--coral); }
+.vault-panel__presets { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.vault-panel__presets .ui-button { min-height: 34px; padding: 6px 12px; font-size: 12px; }
+.vault-panel__notice { margin: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, #2e8b57 40%, transparent); background: color-mix(in srgb, #2e8b57 12%, transparent); font-size: 13px; }
+.vault-panel__actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+.vault-gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at 50% 25%, #2b1f18, #12100e 70%, #090807); color: #f6efe7; }
+.vault-gate__card { width: min(560px, 100%); padding: clamp(24px, 4vw, 38px); border-radius: 24px; display: grid; gap: 16px; background: rgb(25 21 18 / .9); border: 1px solid rgb(255 218 180 / .16); box-shadow: 0 24px 80px rgb(0 0 0 / .45); }
+.vault-gate__badges { display: flex; gap: 8px; flex-wrap: wrap; }
+.vault-gate__card h1 { margin: 0; font-size: clamp(24px, 3vw, 32px); letter-spacing: -.03em; }
+.vault-gate__teaser { margin: 0; padding: 14px 16px; border-left: 3px solid var(--coral, #e2725b); background: rgb(255 255 255 / .04); border-radius: 0 12px 12px 0; font-style: italic; line-height: 1.65; }
+.vault-gate__copy, .vault-gate__schedule, .vault-gate__hint { margin: 0; color: #cfc3b8; font-size: 14px; line-height: 1.6; }
+.vault-gate__timer { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.vault-gate__timer > div { padding: 12px 8px; border-radius: 14px; border: 1px solid rgb(255 218 180 / .14); background: rgb(255 255 255 / .04); text-align: center; display: grid; gap: 4px; }
+.vault-gate__timer strong { font-size: clamp(20px, 3vw, 28px); font-variant-numeric: tabular-nums; }
+.vault-gate__timer span { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: #b6a89b; }
+.vault-gate__form { display: grid; gap: 14px; margin-top: 4px; }
+@media (max-width: 720px) { .vault-panel__grid { grid-template-columns: 1fr; } }
