@@ -1,32 +1,41 @@
-name: CI - Test and Docker
+name: Kenangin - CI/CD Kubernetes
+run-name: ${{ inputs.target && format('{0} | {1}', inputs.target, inputs.deploy_mode) || format('CI {0} | {1}', github.event_name, github.ref_name) }}
 
 on:
   push:
     branches: [main, development, docker-ci, docker-publish, local-cd]
+    # Perubahan alat demo saja tidak menerbitkan image aplikasi baru.
+    paths-ignore:
+      - '.github/workflows/ci.yml'
+      - 'k8s/runner/**'
+      - 'k8s/setup-self-hosted-runner.md'
+      - 'k8s/demo-rollout.ps1'
   pull_request:
     branches: [main, development]
   workflow_dispatch:
     inputs:
-      deploy_mode:
-        description: "Mode eksekusi CI/CD ke Kubernetes (default: build + deploy versi terbaru)"
+      target:
+        description: Laptop tujuan
         required: true
-        default: "deploy-latest"
+        default: Kevin
         type: choice
-        options:
-          - deploy-latest
-          - deploy-v1-before
-          - rollback
+        options: [Kevin, Howard, Both]
+      deploy_mode:
+        description: Rilis Kubernetes (deploy-v2-demo memakai image Gift Vault dari run 20)
+        required: true
+        default: deploy-v2-demo
+        type: choice
+        options: [deploy-v2-demo, deploy-v1-before, deploy-latest, rollback]
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
 jobs:
   check-and-build:
     if: github.event_name != 'workflow_dispatch' || inputs.deploy_mode == 'deploy-latest'
+    concurrency:
+      group: check-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -41,6 +50,9 @@ jobs:
       - name: Test local CD recovery behavior
         shell: pwsh
         run: ./tests/local-cd.tests.ps1
+
+      - name: Check runner routing and release validation
+        run: python3 -B k8s/runner/test_kevin.py
 
       # CI hanya membuktikan build/startup; kredensial layanan tidak dibutuhkan.
       # Image rilis nanti harus dibangun dengan NEXT_PUBLIC_* milik server tujuan.
@@ -79,6 +91,12 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    concurrency:
+      group: kenangin-dockerhub-publish
+      cancel-in-progress: false
+      queue: max
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     env:
       IMAGE_REPOSITORY: hwrdfarr/kenangin
       NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
@@ -146,13 +164,20 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username hwrdfarr --password-stdin
 
-      - name: Push versioned image and latest tag
+      - name: Publish versioned image (latest only on push to main)
+        id: publish
         shell: bash
         run: |
-          docker push "$IMAGE_REPOSITORY:sha-$GITHUB_SHA"
-          docker push "$IMAGE_REPOSITORY:latest"
-          printf 'Published %s:sha-%s and %s:latest.\n' "$IMAGE_REPOSITORY" "$GITHUB_SHA" "$IMAGE_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
-          echo 'Image published; continuing to deploy-k8s job on Windows Self-Hosted Runner.' >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          docker push "$IMAGE_REPOSITORY:sha-$GITHUB_SHA" | tee "$RUNNER_TEMP/push.log"
+          digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/push.log" | tail -1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            head=$(git ls-remote https://github.com/"$GITHUB_REPOSITORY".git refs/heads/main | cut -f1)
+            if [[ "$head" == "$GITHUB_SHA" ]]; then docker push "$IMAGE_REPOSITORY:latest"; fi
+          fi
+          echo "Published $IMAGE_REPOSITORY:sha-$GITHUB_SHA@$digest" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publication container logs on failure
         if: failure()
@@ -169,61 +194,64 @@ jobs:
   deploy-k8s:
     needs: [check-and-build, publish-dockerhub]
     if: >-
-      always() &&
+      !cancelled() &&
+      github.repository == 'noitsume/noitsume.github.io' &&
       github.ref == 'refs/heads/main' &&
       (
-        (github.event_name == 'push' && needs.publish-dockerhub.result == 'success') ||
-        (github.event_name == 'workflow_dispatch' && (
-          (inputs.deploy_mode == 'deploy-latest' && needs.publish-dockerhub.result == 'success') ||
-          inputs.deploy_mode == 'deploy-v1-before' ||
-          inputs.deploy_mode == 'rollback'
-        ))
+        (github.event_name == 'push' && vars.KENANGIN_AUTO_TARGET == 'Howard' && needs.publish-dockerhub.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' &&
+          contains(fromJSON('["Kevin","Howard","Both"]'), inputs.target) &&
+          (
+            (inputs.deploy_mode == 'deploy-latest' && needs.publish-dockerhub.result == 'success') ||
+            contains(fromJSON('["deploy-v1-before","deploy-v2-demo","rollback"]'), inputs.deploy_mode)
+          )
+        )
       )
-    runs-on: [self-hosted, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(inputs.target == 'Both' && '["Kevin","Howard"]' || inputs.target == 'Kevin' && '["Kevin"]' || '["Howard"]') }}
+    name: deploy-k8s (${{ matrix.target }})
+    concurrency:
+      group: kenangin-k8s-${{ matrix.target }}
+      cancel-in-progress: false
+      queue: max
+    # A Kevin runner is created for exactly one workflow run and attempt.
+    runs-on: ${{ fromJSON(matrix.target == 'Kevin' && format('["kenangin-kevin-{0}-{1}"]', github.run_id, github.run_attempt) || '["self-hosted","windows","kenangin-howard"]') }}
     timeout-minutes: 10
-    defaults:
-      run:
-        shell: powershell
+    env:
+      DEPLOY_MODE: ${{ inputs.deploy_mode || 'deploy-latest' }}
+      PUBLISHED_DIGEST: ${{ needs.publish-dockerhub.outputs.digest }}
     steps:
-      - name: Verifikasi koneksi cluster Kubernetes lokal
+      - name: Request rollout and verify Kubernetes on Kevin
+        if: matrix.target == 'Kevin'
+        shell: bash
         run: |
-          kubectl get nodes
-          kubectl get deployment/kenangin-app -n kenangin -o wide
+          set -euo pipefail
+          # The local launcher checks the assigned job before using its own kubectl.
+          printf '%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$DEPLOY_MODE" "$PUBLISHED_DIGEST" >/tmp/request.new
+          mv /tmp/request.new /tmp/request
+          for _ in {1..270}; do
+            if [[ -f /tmp/result ]]; then
+              cat /tmp/result | tee -a "$GITHUB_STEP_SUMMARY"
+              grep -qx 'ROLLOUT_OK' /tmp/result
+              exit 0
+            fi
+            sleep 2
+          done
+          echo '::error::No rollout confirmation from the local launcher.'
+          exit 1
 
-      - name: Terapkan Rolling Update / Reset / Rollback ke Kubernetes
-        env:
-          DEPLOY_MODE: ${{ inputs.deploy_mode || 'deploy-latest' }}
-          TARGET_IMAGE: docker.io/hwrdfarr/kenangin:sha-${{ github.sha }}
-          BASELINE_IMAGE: docker.io/hwrdfarr/kenangin:sha-13078979d023cfe9d7ed2cd6898519bf29209e68
+      - name: Read deployment script on Howard
+        if: matrix.target == 'Howard'
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: k8s/runner
+      - name: Roll out and verify Kubernetes on Howard
+        if: matrix.target == 'Howard'
+        shell: powershell
         run: |
-          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
-          if ($env:DEPLOY_MODE -eq 'rollback') {
-            Write-Host "Menjalankan rollback ke revisi sebelumnya..."
-            kubectl rollout undo deployment/kenangin-app -n kenangin
-          } elseif ($env:DEPLOY_MODE -eq 'deploy-v1-before') {
-            Write-Host "Mengembalikan cluster ke template v1 BEFORE ($($env:BASELINE_IMAGE))..."
-            kubectl set image deployment/kenangin-app kenangin="$($env:BASELINE_IMAGE)" -n kenangin
-            kubectl annotate deployment/kenangin-app "kubernetes.io/change-cause=Reset ke v1 BEFORE (sha-1307897)" --overwrite -n kenangin
-          } else {
-            Write-Host "Menjalankan Rolling Update zero-downtime ke $($env:TARGET_IMAGE)..."
-            kubectl set image deployment/kenangin-app kenangin="$($env:TARGET_IMAGE)" -n kenangin
-            kubectl annotate deployment/kenangin-app "kubernetes.io/change-cause=CI/CD GitHub Actions: rilis Gift Vault (sha-$shortSha)" --overwrite -n kenangin
-          }
-
-          kubectl rollout status deployment/kenangin-app -n kenangin --timeout=180s
-          if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Rollout gagal atau timeout. Melakukan rollback otomatis..."
-            kubectl rollout undo deployment/kenangin-app -n kenangin
-            kubectl rollout status deployment/kenangin-app -n kenangin --timeout=120s
-            exit 1
-          }
-
-      - name: Verifikasi kesehatan Pod & tulis ringkasan CI/CD
-        run: |
-          kubectl get pods -l app=kenangin-app -n kenangin -o wide
-          kubectl rollout history deployment/kenangin-app -n kenangin
-          "### Status Deployment Kubernetes (`kenangin`)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          '```text' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          kubectl get pods -l app=kenangin-app -n kenangin -o wide | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          kubectl rollout history deployment/kenangin-app -n kenangin | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          & .\k8s\runner\Invoke-Rollout.ps1 -Mode $env:DEPLOY_MODE -Commit $env:GITHUB_SHA -Digest $env:PUBLISHED_DIGEST -RunId $env:GITHUB_RUN_ID |
+            Tee-Object -Variable report
+          $report | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
