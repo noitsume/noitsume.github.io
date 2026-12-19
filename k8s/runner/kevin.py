@@ -93,6 +93,18 @@ def validate_run(run, sha, mode, attempt=None):
             "Run, target, mode atau commit tidak cocok. Tidak ada deploy.")
 
 
+def await_metadata(gh, run_id, sha, mode):
+    # Immediately after dispatch, the API may still show a placeholder display_title.
+    # Do not register a listener until the final title and all identity checks match.
+    for _ in range(20):
+        run = gh.api(f"actions/runs/{run_id}", missing=True)
+        if run and run.get("display_title") == f"Kevin | {mode}":
+            validate_run(run, sha, mode, 1)
+            return
+        time.sleep(2)
+    raise RuntimeError(f"Metadata belum sesuai. Periksa run {run_id} sebelum memakai --run-id.")
+
+
 def read_job(gh, run_id, sha, mode, attempt=None):
     prefix = f"actions/runs/{run_id}"
     run = gh.api(prefix)
@@ -160,7 +172,7 @@ def run_release(gh, container, runner, job, run_id, attempt, sha, mode, listener
     if digest:
         release += ["-Digest", digest]
     result = sp.run(release, stdout=sp.PIPE, timeout=430)
-    print(result.stdout.decode(errors="replace"), flush=True)
+    print(result.stdout.decode(errors="replace").replace("\r\n", "\n"), flush=True)
     # Never forward raw PowerShell errors or cluster configuration to public logs.
     lines = result.stdout.decode(errors="replace").splitlines()
     report = [s for s in lines if s.startswith(("Run ", "Before r", "Revision ", "Image ", "Verified digest "))]
@@ -239,8 +251,7 @@ def main():
     archive = prepare(args.cache)
     if not args.run_id or args.check:
         # On attach the preceding job may still hold the lock. Check again inside the actual release.
-        plan = args.mode if args.mode != "deploy-latest" else "deploy-v2-demo"
-        sp.run(ROLLOUT + ["-Mode", plan, "-Commit", sha, "-RunId", "0", "-CheckOnly"], check=True)
+        sp.run(ROLLOUT + ["-Mode", args.mode, "-Commit", sha, "-RunId", "0", "-CheckOnly"], check=True)
     if args.check:
         print("Pra-uji selesai. Tidak ada job baru.")
         return
@@ -250,6 +261,8 @@ def main():
                         {"ref": "main", "inputs": {"target": "Kevin", "deploy_mode": args.mode}})
         run_id = int(answer["workflow_run_id"])
     print(f"https://github.com/{REPO}/actions/runs/{run_id}", flush=True)
+    if not args.run_id:
+        await_metadata(gh, run_id, sha, args.mode)
     serve(gh, archive, run_id, sha, args.mode)
 
 

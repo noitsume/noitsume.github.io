@@ -1,6 +1,6 @@
 """Run from the repository root with python -B k8s/runner/test_kevin.py."""
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import kevin
 
 
@@ -13,6 +13,25 @@ class Routing(unittest.TestCase):
                              head_repository={"full_name": kevin.REPO}, head_sha=self.sha,
                              path=kevin.WORKFLOW, display_title="Kevin | " + self.mode,
                              status="queued", run_attempt=1)
+
+    @patch("kevin.time.sleep")
+    def test_waits_for_dispatch_metadata(self, sleep):
+        gh = Mock()
+        gh.api.side_effect = [None, {**self.run_data, "display_title": "ci.yml"}, self.run_data]
+        kevin.await_metadata(gh, 21, self.sha, self.mode)
+        self.assertEqual(sleep.call_count, 2)
+        gh.api.side_effect = [{**self.run_data, "head_sha": "0" * 40}]
+        with self.assertRaises(RuntimeError):
+            kevin.await_metadata(gh, 21, self.sha, self.mode)
+
+    @patch("kevin.time.sleep")
+    def test_does_not_start_runner_when_pending(self, sleep):
+        gh = Mock()
+        job = {"name": "deploy-k8s (Kevin)", "labels": ["kenangin-kevin-21-1"], "status": "queued"}
+        gh.api.side_effect = [self.run_data, {"jobs": [{**job, "status": "pending"}]},
+                              self.run_data, {"jobs": [job]}]
+        self.assertEqual(kevin.wait_for_job(gh, 21, self.sha, self.mode), (1, job))
+        sleep.assert_called_once()
 
     def test_selects_kevin_in_both(self):
         gh = Mock()

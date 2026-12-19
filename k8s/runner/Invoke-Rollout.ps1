@@ -112,6 +112,10 @@ Invoke-KenanginLocked {
     Assert-Ready $before
     $old = $before.spec.template.spec.containers[0].image
     $null = Get-Track $old
+    if ($CheckOnly -and $Mode -eq 'deploy-latest') {
+        "Plan $repository | sha-$Commit | digest dari publish-dockerhub"
+        return
+    }
     $image = switch ($Mode) {
         'deploy-v1-before' { $v1 }
         'deploy-v2-demo'   { $v2 }
