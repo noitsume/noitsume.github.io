@@ -1,0 +1,119 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kenangin.id • Pantau Kubernetes</title>
+<style>
+:root{--ink:#152e47;--line:#d2e0e4;--green:#007259;--blue:#2653ad;--muted:#4d6675}*{box-sizing:border-box}
+body{margin:0;background:#f3f7f8;color:var(--ink);font:16px/1.4 "Segoe UI",sans-serif}
+.shell{max-width:1310px;width:95%;margin:auto}header{background:#122e42;color:white;padding:12px 0}.row,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header b{font-size:21px}header b span{color:#80e7d0}header small{font-size:14px;color:#c4e2eb}
+a{color:#12594d;font-weight:600}button,a{font:inherit;text-decoration:none}nav{padding:13px 0 12px;justify-content:flex-start;gap:5px}nav a,.select a{padding:7px 13px;border-radius:8px;font-size:15px;font-weight:600;color:#385466;display:inline-block}a:hover{background:#dbebec}a[aria-current=true]{background:#0b655a;color:white}.select{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
+.panel{border:1px solid var(--line);background:white;padding:18px 23px;border-radius:14px;margin-bottom:13px}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,2vw,31px);line-height:1.2;letter-spacing:-.025em}h2{font-size:19px}#stamp{padding:6px 10px;background:#fff0d7;color:#80480b;font-weight:650;border-radius:7px;font-size:15px}#stamp.on{background:#dcf8ed;color:var(--green)}
+.stat{font-size:27px;font-weight:700;line-height:1.1;letter-spacing:-.02em}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0 7px}.statbox{padding:11px 15px;background:#f0f5f7;border-radius:9px}.statbox small{display:block;font-size:14px;color:#476175;margin-bottom:5px;font-weight:600}
+.legend{display:flex;align-items:center;gap:15px;flex-wrap:wrap;font-weight:600;font-size:16px}.legend b{display:inline-flex;align-items:center;gap:7px}.legend b:before{content:"";width:26px;border-top:4px solid currentColor}.legend b.dash:before{border-top-style:dashed}
+.meta{color:var(--muted);font-size:15px}.after{margin-top:9px}.tracks{overflow-x:auto}svg{display:block;width:100%;min-width:760px;font-family:"Segoe UI",sans-serif}
+table{border-spacing:0;border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}th,td{padding:9px 14px;border-bottom:1px solid #e0e7eb}th{background:#f2f7f7}#data{overflow-x:auto}h2{margin-bottom:10px}
+.alert{color:#a0391c;font-weight:bold}.template{padding:25px 0}pre{white-space:pre;overflow-x:auto;font:16px/1.5 Consolas,monospace;background:#102b3d;color:#effbff;border-radius:10px;padding:16px 18px;margin:0}.terminal .meta{margin:9px 0 12px}.prompt{display:block;color:#94f3d2;font-weight:600;margin-bottom:10px}.terminal .tabtitles{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.tabtitles a{padding:5px 12px;border-radius:6px}.termTitle{font-size:18px;letter-spacing:.02em;color:#294a5d}#source{font-size:14px;color:var(--muted);margin-top:9px}
+[hidden]{display:none!important}.chart-note{padding-top:10px;border-top:1px solid #d6e5e4;font-size:17px;color:#204c59;font-weight:600}#clock{font-variant-numeric:tabular-nums}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.panel{padding:14px}.select{margin:0}.stat{font-size:24px}nav{gap:2px}nav a,.select a{padding:5px 8px;font-size:14px}.terminal h1{font-size:20px}.legend{font-size:14px}pre{font-size:14px}header small{display:block}}
+</style>
+<header><div class="shell row"><b>Kenangin<span>.id</span> &nbsp; <small>Kubernetes / kenangin-app</small></b><small id="clock"></small></div></header>
+<main class="shell">
+<nav><a href="#hpa">HPA dan CPU</a><a href="#rilis">Rilis dan rollback</a><a href="#bukti-HPA">Bukti perintah</a>
+<div class="select"><a href="#arsip-hpa">Arsip HPA</a><a href="#arsip-rilis">Arsip rilis</a></div></nav>
+<div id="dash">
+<section class="panel" id="chart">
+<div class="row"><h1 id="title"></h1><span id="stamp"></span></div>
+<div id="empty" class="template" hidden><h2>Menunggu data dari terminal A</h2><p>Jalankan perintah ini di folder yang sama dengan halaman ini. Biarkan tab PowerShell tetap terbuka.</p><br><pre>.\Pantau-Demo.ps1 -Detik 900 -Web</pre></div>
+<div id="populated"><div class="stats" id="numbers"></div>
+<div class="tracks" id="svg"></div><p class="chart-note" id="note"></p></div>
+</section>
+<section id="bottom" class="panel"><div class="row"><h2>Perubahan yang teramati</h2><p class="meta">Waktu lokal • sampel terakhir di atas</p></div><div id="data"></div><div class="meta after">HPA meminta replika. Ready menghitung Pod yang sudah siap dibanding Pod aktif. Sampel HTTP berasal dari /login.</div></section>
+</div><section class="panel terminal" id="proof" hidden><div class="tabtitles" id="topics"></div>
+<div id="capture"><div class="row"><h1 class="termTitle" id="tt"></h1><span class="meta">Arsip PowerShell • 19 Desember 2026</span></div>
+<div style="height:9px"></div><pre id="terminal"><span class="prompt" id="line"></span><span id="body"></span></pre>
+<p id="source"></p></div>
+</section></main>
+<script src="bukti-latihan.js"></script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), num=x=>x.toLocaleString('id-ID'), archive=window.arsipKenangin
+let recent, oldHash='', lastAt=null
+const samples=lines=>lines.map(line=>{
+ const a=line.trim().split(/\s+/), t=a[0].split(':').map(Number)
+ if(t.length!==3||a.length!==13||a[2]!=='/')return null
+ const [ok,all]=a[5].split('/').map(Number)
+ return {clock:a[0],t:t[0]*3600+t[1]*60+t[2],cpu:parseInt(a[1],10),target:parseInt(a[3],10),want:+a[4],ok,all,v1:+a[6],fresh:+a[7],other:+a[8],http:a[9],total:+a[10],fail:+a[11],rev:+a[12]}
+}).filter(Boolean)
+function plot(points,release){
+ const start=points[0].t,end=Math.max(points.at(-1).t,start+3),X=t=>63+(t-start)*974/(end-start)
+ const top=Math.max(6,...points.map(p=>Math.max(p.all,p.want))),Y=x=>181-(x/top)*135
+ const hi=Math.max(100,...points.map(p=>Number.isFinite(p.cpu)?Math.ceil(p.cpu/50)*50:0)),Y2=x=>340-100*x/(release?top:hi)
+ const line=(x1,y1,x2,y2,color='#dce7e9',dash='')=>'<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'" stroke-width="1.4" stroke-dasharray="'+dash+'"/>'
+ const txt=(x,y,s,c='#375365',anchor='start',size=16,bold=500)=>'<text x="'+x+'" y="'+y+'" fill="'+c+'" font-size="'+size+'" text-anchor="'+anchor+'" font-weight="'+bold+'">'+s+'</text>'
+ const blue='#164bac', green='#00805f',amber='#b35605',purple='#773bb2'
+ function series(key,Yf,c,w,dash=''){
+  let last=null,d=''
+  for(let p of points){
+   if(!Number.isFinite(p[key])){last=null;continue}
+   let y=Yf(p[key]).toFixed(2),x=X(p.t).toFixed(2)
+   if(!last)d+='M'+x+' '+y
+   else d+='H'+x+'V'+y
+   last=p
+  }
+  let endP=points.at(-1)
+  return '<path d="'+d+'" stroke="'+c+'" stroke-width="'+w+'" stroke-dasharray="'+dash+'" fill="none" stroke-linejoin="round"/>'+(Number.isFinite(endP[key])?'<circle cx="'+X(endP.t)+'" cy="'+Yf(endP[key])+'" r="4" fill="'+c+'"/>':'')
+ }
+ function legend(x,y,k,c,d=''){return '<path d="M'+x+' '+(y-5)+'h30" stroke-width="4" stroke="'+c+'" stroke-dasharray="'+d+'"/>'+txt(x+39,y,k,c,'start',16,680)}
+ let svg='<svg viewBox="0 0 1100 392" role="img" aria-label="Jumlah Pod berdasarkan waktu dan '+(release?'versi aplikasi':'pemakaian CPU')+'">'
+ svg+=txt(3,25,'Jumlah Pod','#203d50','start',18,700)+legend(333,25,'Target HPA',blue,'8 5')+legend(543,25,'Siap',green)+legend(693,25,'Aktif',amber,'2 4')
+ for(let n=0;n<=top;n++){svg+=line(63,Y(n),1037,Y(n))+txt(49,Y(n)+5,n,'#426376','end',15)}
+ for(let n of [0,.5,1]){let val=n*(release?top:hi);svg+=line(63,Y2(val),1037,Y2(val))+txt(51,Y2(val)+5,+val.toFixed(1)+(release?'':'%'),'#426376','end',15)}
+ let every=Math.max(1,Math.ceil((points.length-1)/6)),prev=-100
+ for(let [i,p] of points.entries()){let x=X(p.t);if(i%every===0&&x-prev>115&&x<918||i===points.length-1){svg+=line(x,46,x,340,'#d6e3ed','3 5')+txt(x,369,p.clock,'#425669','middle',16);prev=x}}
+ svg+=series('ok',Y,green,6)+series('want',Y,blue,3.4,'9 6')+series('all',Y,amber,2.5,'2 5')
+ if(release){
+ svg+=txt(3,218,'Pod siap per versi','#203d50','start',18,680)+legend(333,218,'Versi awal',blue,'8 4')+legend(543,218,'Versi baru',purple)+series('v1',Y2,blue,4,'8 4')+series('fresh',Y2,purple,3.6)
+ }else{
+ svg+=txt(3,218,'CPU terhadap request','#203d50','start',18,680)+legend(333,218,'Rata-rata Pod',purple)+legend(543,218,'Target '+points.at(-1).target+'%',amber,'8 4')+series('cpu',Y2,purple,3.4)+series('target',Y2,amber,2.8,'8 4')
+ }
+ return svg+'</svg>'
+}
+function draw(){
+ const k=location.hash.slice(1)||'hpa',proof=k.startsWith('bukti-'),isArchive=k.startsWith('arsip-'),release=k.endsWith('rilis')
+ el('dash').hidden=proof;el('proof').hidden=!proof
+ for(const a of document.querySelectorAll('nav a'))a.setAttribute('aria-current',String(a.hash==='#'+(proof?'bukti-HPA':k)))
+ if(proof){
+  let name=k.slice(6);if(!Object.hasOwn(archive.outputs,name))name='HPA'
+  el('clock').textContent='Arsip latihan di laptop Kevin'
+  el('topics').innerHTML=Object.keys(archive.outputs).map(s=>'<a href="#bukti-'+s+'" aria-current="'+(s===name)+'">'+s+'</a>').join('')
+  const [title,source,data]=archive.outputs[name];el('tt').textContent=title;el('line').textContent='PS> .\\Bukti-Video.ps1 -Bagian '+name;el('body').textContent=data;el('source').textContent='Sumber • '+source
+  return
+ }
+ let curr=isArchive?archive:recent
+ let now=Date.now(),stale=curr&&!isArchive&&(curr.finished||now-curr.at>10000)
+ el('title').textContent=release?'Pergantian versi Kenangin':'CPU dan jumlah Pod aplikasi'
+ el('stamp').textContent=isArchive?'Arsip • 19 Desember 2026 WIB':!curr?'Belum terhubung':stale?(curr.finished?'Sesi selesai':'Data tertunda'):'Langsung • laptop Kevin'
+ el('stamp').className=curr&&!stale&&!isArchive?'on':''
+ el('clock').textContent=isArchive?'Arsip latihan di laptop Kevin':curr?'Sampel terakhir • '+new Date(curr.at).toLocaleString('id-ID'):'Terminal A • belum ada data'
+ if(oldHash===k&&lastAt===curr?.at)return
+ oldHash=k;lastAt=curr?.at
+ let pts=samples(curr?.lines||[]),day=0,previous=0
+ for(let p of pts){if(p.t+day<previous)day+=86400;p.t+=day;previous=p.t}
+ if(isArchive)pts=pts.filter(p=>release?p.clock>='10:03:30':p.clock<='10:02:00')
+ el('empty').hidden=!!pts.length;el('populated').hidden=!pts.length;el('bottom').hidden=!pts.length
+ if(!pts.length)return
+ const final=pts.at(-1),history=pts.filter((p,i)=>!i||['want','ok','all','v1','fresh','rev','fail'].some(x=>p[x]!==pts[i-1][x]))
+ const vals=release?[['Revisi',final.rev],['Versi awal / baru',final.v1+' / '+final.fresh],['Pod siap / aktif',final.ok+' / '+final.all],['Gagal / sampel login',(curr.finished?curr.failed:final.fail)+' / '+num(curr.finished?curr.total:final.total)]]:[['CPU tertinggi',Math.max(...pts.map(p=>p.cpu).filter(Number.isFinite))+'%'],['Target CPU',final.target+'%'],['Puncak Pod siap',Math.max(...pts.map(p=>p.ok))],['Siap / aktif terakhir',final.ok+' / '+final.all]]
+ el('numbers').innerHTML=vals.map(([k,v])=>'<div class="statbox"><small>'+k+'</small><div class="stat">'+(v==='-Infinity%'?'—':v)+'</div></div>').join('')
+ el('svg').innerHTML=plot(pts,release)
+ const changes=key=>pts.filter((p,i)=>!i||pts[i-1][key]!==p[key]).map(p=>p[key]).join(' → ')
+ el('note').textContent=release?'Revisi teramati  '+changes('rev')+'    •    Periksa kolom HTTP dan Gagal saat versi berganti.':'Target HPA   '+changes('want')+'    •    Garis bertumpuk saat jumlah Pod sama.'
+ if(history.at(-1)!==final)history.push(final)
+ el('data').innerHTML='<table><thead><tr>'+['Jam','CPU','HPA','Ready','V1','Baru','HTTP','Gagal','Revisi'].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+history.reverse().map(p=>'<tr>'+[p.clock,Number.isFinite(p.cpu)?p.cpu+'%':'—',p.want,p.ok+'/'+p.all,p.v1,p.fresh,p.http,p.fail,p.rev].map((v,i)=>'<td class="'+(i===6&&v!=='200'?'alert':'')+'">'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+}
+window.kenanginDemo=result=>{recent=result;draw()}
+function update(){
+ const tag=document.createElement('script');tag.src='pantau-sesi.js?t='+Date.now()
+ tag.onload=tag.onerror=()=>{tag.remove();draw();setTimeout(update,2000)}
+ document.head.appendChild(tag)
+}
+addEventListener('hashchange',()=>{oldHash='';draw()});draw();update()
+</script></html>
